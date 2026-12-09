@@ -1,8 +1,18 @@
-use sunrise_holograms::command::{CommandContext, DhCommand};
+use sunrise_holograms::command::{Actor, CommandContext, DhCommand, PermissionProvider};
 use sunrise_holograms::manager::HologramManager;
 use sunrise_holograms::{HologramError, PlayerId, Position};
 
 const SENDER: PlayerId = 3;
+
+struct AllowAll;
+
+impl PermissionProvider for AllowAll {
+    fn has_permission(&self, _node: &str) -> bool {
+        true
+    }
+}
+
+static ALLOW_ALL: AllowAll = AllowAll;
 
 fn parse(args: &[&str]) -> DhCommand {
     DhCommand::parse(args).expect("command should parse")
@@ -13,6 +23,7 @@ fn context(position: &Position) -> CommandContext<'_> {
         sender: SENDER,
         sender_name: "Admin",
         sender_position: position,
+        permissions: &ALLOW_ALL,
     }
 }
 
@@ -204,5 +215,59 @@ fn dh_commands_reject_bad_arguments_and_missing_names() {
     assert_eq!(
         manager.execute(&parse(&["movehere", "ghost"]), &context),
         Err(HologramError::NotFound("ghost".into()))
+    );
+}
+
+#[test]
+fn dh_commands_are_gated_by_permission_nodes() {
+    let position = Position::new("world", 1.0, 70.0, 2.0);
+    let mut manager = HologramManager::new();
+    let bob = Actor::player("Bob");
+    let denied = CommandContext {
+        sender: 4,
+        sender_name: "Bob",
+        sender_position: &position,
+        permissions: &bob,
+    };
+
+    assert_eq!(
+        manager.execute(&parse(&["create", "Spawn"]), &denied),
+        Err(HologramError::PermissionDenied("dh.command.create".into()))
+    );
+    assert!(manager.is_empty());
+    assert_eq!(
+        manager.execute(&parse(&["list"]), &denied),
+        Err(HologramError::PermissionDenied("dh.command.list".into()))
+    );
+
+    let creator = bob.clone().grant("dh.command.create");
+    let granted = CommandContext {
+        permissions: &creator,
+        ..denied
+    };
+    manager
+        .execute(&parse(&["create", "Spawn"]), &granted)
+        .expect("granted create should succeed");
+    assert!(manager.contains("spawn").expect("name normalizes"));
+
+    let admin = Actor::console();
+    let console = CommandContext {
+        sender: 0,
+        sender_name: "console",
+        sender_position: &position,
+        permissions: &admin,
+    };
+    manager
+        .execute(&parse(&["delete", "spawn"]), &console)
+        .expect("console delete should succeed");
+    assert!(manager.is_empty());
+
+    assert_eq!(
+        parse(&["del", "spawn"]).permission_node(),
+        "dh.command.delete"
+    );
+    assert_eq!(
+        parse(&["page", "spawn", "add", "x"]).permission_node(),
+        "dh.command.page"
     );
 }

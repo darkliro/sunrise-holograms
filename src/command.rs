@@ -1,5 +1,7 @@
 //! `/dh` command router for creating and editing holograms.
 
+use std::collections::BTreeSet;
+
 use crate::line::HologramLine;
 use crate::manager::HologramManager;
 use crate::{PlayerId, Position, Result, invalid_argument};
@@ -73,6 +75,21 @@ impl DhCommand {
             "list" => Ok(Self::List),
             "reload" => Ok(Self::Reload),
             other => Err(invalid_argument(format!("unknown /dh subcommand: {other}"))),
+        }
+    }
+
+    /// The permission node guarding this subcommand.
+    pub fn permission_node(&self) -> &'static str {
+        match self {
+            Self::Create { .. } => "dh.command.create",
+            Self::Delete { .. } => "dh.command.delete",
+            Self::MoveHere { .. } => "dh.command.movehere",
+            Self::Line { .. } | Self::LineAdd { .. } | Self::LineRemove { .. } => "dh.command.line",
+            Self::PageAdd { .. } | Self::PageInsert { .. } | Self::PageRemove { .. } => {
+                "dh.command.page"
+            }
+            Self::List => "dh.command.list",
+            Self::Reload => "dh.command.reload",
         }
     }
 }
@@ -152,12 +169,61 @@ fn tail(args: &[&str], from: usize, usage: &str) -> Result<String> {
     Ok(text)
 }
 
+/// Caller identity and in-memory grants for `/dh` authorization.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Actor {
+    pub name: String,
+    pub admin: bool,
+    pub permissions: BTreeSet<String>,
+}
+
+impl Actor {
+    pub fn console() -> Self {
+        Self {
+            name: "console".to_owned(),
+            admin: true,
+            permissions: BTreeSet::new(),
+        }
+    }
+
+    pub fn player(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            admin: false,
+            permissions: BTreeSet::new(),
+        }
+    }
+
+    pub fn grant(mut self, node: impl Into<String>) -> Self {
+        self.permissions.insert(node.into());
+        self
+    }
+
+    /// Admins and `*` holders bypass checks; everyone else needs the exact node.
+    pub fn allowed(&self, node: &str) -> bool {
+        self.admin || self.permissions.contains("*") || self.permissions.contains(node)
+    }
+}
+
+/// Permission lookup used by the `/dh` router. Server adapters back this with
+/// their real permission system.
+pub trait PermissionProvider {
+    fn has_permission(&self, node: &str) -> bool;
+}
+
+impl PermissionProvider for Actor {
+    fn has_permission(&self, node: &str) -> bool {
+        self.allowed(node)
+    }
+}
+
 /// Who is running a `/dh` command and where they stand.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub struct CommandContext<'a> {
     pub sender: PlayerId,
     pub sender_name: &'a str,
     pub sender_position: &'a Position,
+    pub permissions: &'a dyn PermissionProvider,
 }
 
 /// Human-readable result of a `/dh` command.
@@ -180,6 +246,10 @@ impl HologramManager {
         command: &DhCommand,
         context: &CommandContext<'_>,
     ) -> Result<CommandResponse> {
+        let node = command.permission_node();
+        if !context.permissions.has_permission(node) {
+            return Err(crate::HologramError::PermissionDenied(node.to_owned()));
+        }
         match command {
             DhCommand::Create { name } => {
                 let line = HologramLine::parse("New hologram")?;

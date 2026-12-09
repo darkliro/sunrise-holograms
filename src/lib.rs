@@ -68,6 +68,8 @@ pub enum HologramError {
     AlreadyExists(String),
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
+    #[error("permission denied: {0}")]
+    PermissionDenied(String),
     #[error("page {page} out of range for {name} (has {pages} pages)")]
     PageOutOfRange {
         name: String,
