@@ -16,6 +16,11 @@ pub mod packet;
 pub mod placeholder;
 
 /// Unique player identifier (128-bit UUID).
+pub use sunrise_plugin_sdk as sdk;
+pub use sunrise_plugin_sdk::identity::PlayerId as SdkPlayerId;
+pub use sunrise_plugin_sdk::permission::PermissionProvider as SdkPermissionProvider;
+pub use sunrise_plugin_sdk::spatial::Location as SdkLocation;
+
 pub type PlayerId = u128;
 
 /// Opaque entity id owned by the packet layer.
@@ -59,6 +64,32 @@ impl Position {
     }
 }
 
+impl From<&sunrise_plugin_sdk::spatial::Location> for Position {
+    fn from(loc: &sunrise_plugin_sdk::spatial::Location) -> Self {
+        Self {
+            world: loc.world.as_str().to_owned(),
+            x: loc.x,
+            y: loc.y,
+            z: loc.z,
+        }
+    }
+}
+
+impl From<sunrise_plugin_sdk::spatial::Location> for Position {
+    fn from(loc: sunrise_plugin_sdk::spatial::Location) -> Self {
+        Self::from(&loc)
+    }
+}
+
+impl TryFrom<&Position> for sunrise_plugin_sdk::spatial::Location {
+    type Error = sunrise_plugin_sdk::error::SdkError;
+
+    fn try_from(pos: &Position) -> std::result::Result<Self, Self::Error> {
+        let world = sunrise_plugin_sdk::identity::WorldId::new(&pos.world)?;
+        Ok(Self::new(world, pos.x, pos.y, pos.z, 0.0, 0.0))
+    }
+}
+
 /// Core error type shared across `sunrise-holograms` subsystems.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum HologramError {
@@ -91,4 +122,35 @@ pub type Result<T> = std::result::Result<T, HologramError>;
 
 pub(crate) fn invalid_argument(message: impl Into<String>) -> HologramError {
     HologramError::InvalidArgument(message.into())
+}
+
+#[cfg(test)]
+mod sdk_bridge_tests {
+    use super::*;
+    use crate::command::{PermissionProvider, SdkPermissionAdapter};
+    use sunrise_plugin_sdk::identity::WorldId;
+    use sunrise_plugin_sdk::permission::{AllowAll, DenyAll, MapPermissionProvider, Tristate};
+
+    #[test]
+    fn position_and_sdk_location_round_trip() {
+        let pos = Position::new("overworld", 1.5, 64.0, -3.25);
+        let loc = SdkLocation::try_from(&pos).expect("valid world id");
+        assert_eq!(loc.world, WorldId::new("overworld").expect("valid"));
+        assert_eq!(Position::from(&loc), pos);
+        assert_eq!(Position::from(loc), pos);
+    }
+
+    #[test]
+    fn sdk_permission_adapter_delegates_to_sdk_provider() {
+        let mut perms = MapPermissionProvider::new();
+        let player: PlayerId = 42;
+        perms.set(SdkPlayerId::new(player), "dh.admin", Tristate::True);
+
+        let adapter = SdkPermissionAdapter::new(player, &perms);
+        assert!(adapter.has_permission("dh.admin"));
+        assert!(!adapter.has_permission("dh.other"));
+
+        assert!(SdkPermissionAdapter::new(player, &AllowAll).has_permission("dh.any"));
+        assert!(!SdkPermissionAdapter::new(player, &DenyAll).has_permission("dh.any"));
+    }
 }

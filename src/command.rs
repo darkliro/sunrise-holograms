@@ -217,6 +217,28 @@ impl PermissionProvider for Actor {
     }
 }
 
+pub struct SdkPermissionAdapter<'a, P: ?Sized> {
+    player: sunrise_plugin_sdk::identity::PlayerId,
+    provider: &'a P,
+}
+
+impl<'a, P: ?Sized> SdkPermissionAdapter<'a, P> {
+    pub fn new(player: impl Into<sunrise_plugin_sdk::identity::PlayerId>, provider: &'a P) -> Self {
+        Self {
+            player: player.into(),
+            provider,
+        }
+    }
+}
+
+impl<P: sunrise_plugin_sdk::permission::PermissionProvider + ?Sized> PermissionProvider
+    for SdkPermissionAdapter<'_, P>
+{
+    fn has_permission(&self, node: &str) -> bool {
+        self.provider.has_permission(self.player, node)
+    }
+}
+
 /// Who is running a `/dh` command and where they stand.
 #[derive(Clone, Copy)]
 pub struct CommandContext<'a> {
