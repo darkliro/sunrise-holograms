@@ -1,0 +1,328 @@
+# DecentHolograms parity ledger for sunrise-holograms.
+#
+# Parity target: DecentHolograms 2.9 command surface and hologram features.
+# Every `done` topic must name tests that exist in this crate's `tests/` files.
+#
+# status: "done" | "partial" | "todo" | "platform"
+# weight: 1 (nice-to-have) | 2 (standard) | 3 (core server workflow)
+
+[[topic]]
+id = "cmd.dh.create"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh create <name>"
+status = "done"
+tests = ["dh_router_creates_deletes_and_moves_holograms"]
+weight = 3
+notes = "Creates a one-line hologram at the sender position."
+
+[[topic]]
+id = "cmd.dh.delete"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh delete <name>"
+aliases = ["/dh del", "/dh remove"]
+status = "done"
+tests = ["dh_router_creates_deletes_and_moves_holograms", "dh_commands_reject_bad_arguments_and_missing_names"]
+weight = 3
+notes = "Deletes a hologram and all of its pages."
+
+[[topic]]
+id = "cmd.dh.movehere"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh movehere <name>"
+aliases = ["/dh move"]
+status = "done"
+tests = ["dh_router_creates_deletes_and_moves_holograms"]
+weight = 2
+notes = "Moves the hologram to the sender position."
+
+[[topic]]
+id = "cmd.dh.line"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh line <name> <page> <line> <text>"
+status = "done"
+tests = ["dh_line_and_page_commands_edit_content", "dh_commands_reject_bad_arguments_and_missing_names"]
+weight = 3
+notes = "Sets, adds or removes a line on a page using 1-based indexes."
+
+[[topic]]
+id = "cmd.dh.page"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh page <name> add|insert|remove ..."
+status = "done"
+tests = ["dh_line_and_page_commands_edit_content", "pages_can_be_added_inserted_and_removed"]
+weight = 3
+notes = "Adds, inserts or removes pages; the first page cannot be removed."
+
+[[topic]]
+id = "cmd.dh.list"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh list"
+status = "done"
+tests = ["dh_list_and_reload_report_store_state"]
+weight = 2
+notes = "Lists holograms with page and first-page line counts."
+
+[[topic]]
+id = "cmd.dh.reload"
+kind = "command"
+category = "admin"
+module = "DecentHolograms"
+upstream = "/dh reload"
+status = "done"
+tests = ["dh_list_and_reload_report_store_state"]
+weight = 3
+notes = "Re-reads the last loaded configuration document."
+
+[[topic]]
+id = "feature.multiline"
+kind = "feature"
+category = "display"
+module = "hologram"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getLines"
+status = "done"
+tests = ["multiline_layout_stacks_with_spacing_and_origin"]
+weight = 3
+notes = "A page holds an ordered list of text, icon and head lines."
+
+[[topic]]
+id = "feature.multipage"
+kind = "feature"
+category = "display"
+module = "hologram"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getPages"
+status = "done"
+tests = ["pages_can_be_added_inserted_and_removed", "page_switch_diff_rebuilds_lines"]
+weight = 3
+notes = "Pages are added, inserted and removed independently of viewers."
+
+[[topic]]
+id = "feature.icon"
+kind = "feature"
+category = "display"
+module = "line"
+upstream = "eu.decentsoftware.holograms.api.utils.items.HologramItem"
+status = "done"
+tests = ["line_prefixes_parse_into_text_icon_and_head"]
+weight = 2
+notes = "`#ICON:<item>` renders a floating item stack."
+
+[[topic]]
+id = "feature.head"
+kind = "feature"
+category = "display"
+module = "line"
+upstream = "eu.decentsoftware.holograms.api.utils.items.HologramItem#fromPlayerHead"
+status = "done"
+tests = ["line_prefixes_parse_into_text_icon_and_head"]
+weight = 2
+notes = "`#HEAD:<player>` renders a player head."
+
+[[topic]]
+id = "feature.spacing"
+kind = "feature"
+category = "placement"
+module = "hologram"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getLineHeight"
+status = "done"
+tests = ["multiline_layout_stacks_with_spacing_and_origin"]
+weight = 3
+notes = "Line spacing, height offset and upward/downward origin stack lines."
+
+[[topic]]
+id = "feature.facing"
+kind = "feature"
+category = "placement"
+module = "hologram"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#setFacing"
+status = "done"
+tests = ["multiline_layout_stacks_with_spacing_and_origin"]
+weight = 2
+notes = "Yaw and pitch are applied to every spawned line."
+
+[[topic]]
+id = "feature.view_range"
+kind = "feature"
+category = "visibility"
+module = "packet"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getViewRange"
+status = "done"
+tests = ["viewer_culls_by_world_and_range"]
+weight = 3
+notes = "Viewers outside the range or in another world receive despawns."
+
+[[topic]]
+id = "feature.update_interval"
+kind = "feature"
+category = "visibility"
+module = "packet"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getUpdateInterval"
+status = "done"
+tests = ["text_updates_respect_update_interval"]
+weight = 3
+notes = "Placeholder refreshes are throttled per viewer by the update interval."
+
+[[topic]]
+id = "feature.per_viewer_page"
+kind = "feature"
+category = "visibility"
+module = "packet"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#setPage"
+status = "done"
+tests = ["per_viewer_pages_are_independent", "page_switch_diff_rebuilds_lines"]
+weight = 3
+notes = "Each viewer tracks its own page without affecting other viewers."
+
+[[topic]]
+id = "feature.placeholder"
+kind = "feature"
+category = "text"
+module = "placeholder"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#registerPlaceholder"
+status = "done"
+tests = ["command_and_message_actions_resolve_placeholders", "text_updates_respect_update_interval"]
+weight = 3
+notes = "The PlaceholderResolver trait resolves text and click payloads per viewer."
+
+[[topic]]
+id = "feature.click.next_page"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "NEXT_PAGE"
+status = "done"
+tests = ["next_and_prev_page_wrap_around"]
+weight = 3
+notes = "NEXT_PAGE advances and wraps to the first page."
+
+[[topic]]
+id = "feature.click.prev_page"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "PREV_PAGE"
+status = "done"
+tests = ["next_and_prev_page_wrap_around"]
+weight = 3
+notes = "PREV_PAGE rewinds and wraps to the last page."
+
+[[topic]]
+id = "feature.click.page"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "PAGE:<n>"
+status = "done"
+tests = ["page_click_rejects_out_of_range_target"]
+weight = 2
+notes = "PAGE:<n> switches to a 1-based page and rejects out-of-range targets."
+
+[[topic]]
+id = "feature.click.command"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "COMMAND:<command>"
+status = "done"
+tests = ["command_and_message_actions_resolve_placeholders"]
+weight = 3
+notes = "COMMAND runs a command as the clicking player."
+
+[[topic]]
+id = "feature.click.console"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "CONSOLE:<command>"
+status = "done"
+tests = ["command_and_message_actions_resolve_placeholders"]
+weight = 2
+notes = "CONSOLE runs a command from the console."
+
+[[topic]]
+id = "feature.click.message"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "MESSAGE:<text>"
+status = "done"
+tests = ["command_and_message_actions_resolve_placeholders"]
+weight = 2
+notes = "MESSAGE sends chat text with placeholders resolved."
+
+[[topic]]
+id = "feature.packet_diff"
+kind = "feature"
+category = "packet"
+module = "packet"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#update"
+status = "done"
+tests = ["diff_spawns_moves_and_despawns_lines", "page_switch_diff_rebuilds_lines"]
+weight = 3
+notes = "Spawns, text updates, moves and despawns are emitted as minimal diffs."
+
+[[topic]]
+id = "feature.culling"
+kind = "feature"
+category = "packet"
+module = "packet"
+upstream = "eu.decentsoftware.holograms.nms.api.NMSHologramHandler"
+status = "done"
+tests = ["viewer_culls_by_world_and_range"]
+weight = 3
+notes = "Distance and world culling despawn lines for a viewer."
+
+[[topic]]
+id = "config.serialization"
+kind = "config"
+category = "storage"
+module = "manager"
+upstream = "holograms.yml"
+status = "done"
+tests = ["hologram_store_round_trips_through_toml"]
+weight = 3
+notes = "Stores round-trip through TOML with format-version checks."
+
+[[topic]]
+id = "config.validation"
+kind = "config"
+category = "storage"
+module = "hologram"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#validate"
+status = "done"
+tests = ["invalid_lines_and_names_are_rejected", "settings_validation_rejects_non_positive_ranges"]
+weight = 3
+notes = "Invalid names, empty lines and non-positive settings are rejected."
+
+[[topic]]
+id = "feature.error_handling"
+kind = "feature"
+category = "click"
+module = "action"
+upstream = "eu.decentsoftware.holograms.api.holograms.Hologram#getClickActions"
+status = "done"
+tests = ["unknown_click_actions_are_rejected", "dh_commands_reject_bad_arguments_and_missing_names"]
+weight = 2
+notes = "Unknown actions and malformed commands return typed errors instead of panicking."
+
+[[topic]]
+id = "test.parity_ledger"
+kind = "config"
+category = "storage"
+module = "tests"
+upstream = "PARITY_LEDGER.toml"
+status = "done"
+tests = ["parity_ledger_topics_are_well_formed", "parity_ledger_tests_reference_existing_tests"]
+weight = 2
+notes = "The ledger is parsed and every referenced test must exist."
