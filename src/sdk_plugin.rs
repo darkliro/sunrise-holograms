@@ -1,12 +1,12 @@
-//! `sunrise-plugin-sdk` v3.3.0 host binding for the hologram engine.
+//! `sunrise-plugin-sdk` v3.5.0 host binding for the hologram engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sunrise_plugin_sdk::prelude::{
-    ArgSpec, ArgumentType, CommandActor, CommandResult, CommandSpec, FoliaTaskId, Plugin,
-    PluginContext, PluginMeta, SdkError, SdkResult, ServerContext,
+    ApiVersion, ArgSpec, ArgumentType, CommandActor, CommandResult, CommandSpec, FoliaTaskId,
+    Plugin, PluginContext, PluginMeta, SdkError, SdkResult, ServerContext,
 };
 
 use crate::command::{CommandContext, DhCommand, PermissionProvider};
@@ -191,7 +191,7 @@ impl Default for HologramService {
     }
 }
 
-/// `sunrise-plugin-sdk` v3.3.0 host binding for `sunrise-holograms`.
+/// `sunrise-plugin-sdk` v3.5.0 host binding for `sunrise-holograms`.
 pub struct HologramsPlugin {
     meta: PluginMeta,
     service: Arc<HologramService>,
@@ -207,7 +207,8 @@ impl HologramsPlugin {
 
     pub fn with_service(service: Arc<HologramService>) -> Self {
         Self {
-            meta: PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION")),
+            meta: PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
+                .with_api_version(ApiVersion::new(3, 5)),
             service,
             tick_task: None,
         }
