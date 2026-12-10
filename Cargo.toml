@@ -11,3 +11,6 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 sunrise-plugin-sdk = { path = "../sunrise-plugin-sdk", version = "3.3.0", features = ["serde"] }
 toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
