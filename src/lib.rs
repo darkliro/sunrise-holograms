@@ -14,6 +14,9 @@ pub mod line;
 pub mod manager;
 pub mod packet;
 pub mod placeholder;
+pub mod sdk_plugin;
+
+pub use sdk_plugin::{HologramService, HologramsPlugin};
 
 /// Unique player identifier (128-bit UUID).
 pub use sunrise_plugin_sdk as sdk;
@@ -134,8 +137,15 @@ mod sdk_bridge_tests {
     #[test]
     fn position_and_sdk_location_round_trip() {
         let pos = Position::new("overworld", 1.5, 64.0, -3.25);
-        let loc = SdkLocation::try_from(&pos).expect("valid world id");
-        assert_eq!(loc.world, WorldId::new("overworld").expect("valid"));
+        let loc = match SdkLocation::try_from(&pos) {
+            Ok(loc) => loc,
+            Err(error) => panic!("valid world id: {error}"),
+        };
+        let overworld = match WorldId::new("overworld") {
+            Ok(world) => world,
+            Err(error) => panic!("valid world id: {error}"),
+        };
+        assert_eq!(loc.world, overworld);
         assert_eq!(Position::from(&loc), pos);
         assert_eq!(Position::from(loc), pos);
     }

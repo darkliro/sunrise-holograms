@@ -182,6 +182,12 @@ impl HologramManager {
         Ok(count)
     }
 
+    /// Drops every hologram and any loaded configuration source.
+    pub fn clear(&mut self) {
+        self.store = HologramStore::default();
+        self.source = None;
+    }
+
     /// Re-reads the last loaded document, mirroring `/dh reload`.
     pub fn reload(&mut self) -> Result<usize> {
         let source = self.source.clone().ok_or_else(|| {
