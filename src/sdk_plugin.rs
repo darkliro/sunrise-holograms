@@ -1,4 +1,4 @@
-//! `sunrise-plugin-sdk v6.0.0 host binding for the hologram engine.
+//! `sunrise-plugin-sdk v7.0.0 host binding for the hologram engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -191,7 +191,7 @@ impl Default for HologramService {
     }
 }
 
-/// `sunrise-plugin-sdk v6.0.0 host binding for `sunrise-holograms`.
+/// `sunrise-plugin-sdk v7.0.0 host binding for `sunrise-holograms`.
 pub struct HologramsPlugin {
     meta: PluginMeta,
     service: Arc<HologramService>,
@@ -208,7 +208,7 @@ impl HologramsPlugin {
     pub fn with_service(service: Arc<HologramService>) -> Self {
         Self {
             meta: PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
-                .with_api_version(ApiVersion::new(6, 0)),
+                .with_api_version(ApiVersion::new(7, 0)),
             service,
             tick_task: None,
         }
@@ -248,7 +248,7 @@ impl Plugin for HologramsPlugin {
         let tick_service = Arc::clone(&self.service);
         let owner = ctx.folia_owner();
         let task = ctx.server().global_scheduler_mut().run_at_fixed_rate(
-            owner,
+            &owner,
             TICK_DELAY_TICKS,
             TICK_PERIOD_TICKS,
             Box::new(move |server, _handle| tick_service.tick(server)),
@@ -273,7 +273,7 @@ impl Plugin for HologramsPlugin {
     fn on_disable(&mut self, ctx: &mut PluginContext<'_>) -> SdkResult<()> {
         if let Some(task) = self.tick_task.take() {
             let owner = ctx.folia_owner();
-            let _ = ctx.server().global_scheduler_mut().cancel(owner, task);
+            let _ = ctx.server().global_scheduler_mut().cancel(&owner, task);
         }
         if let Err(error) = self.service.save_file() {
             ctx.logger()
