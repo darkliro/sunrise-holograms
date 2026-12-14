@@ -1,4 +1,4 @@
-//! `sunrise-plugin-sdk` v3.5.0 host binding for the hologram engine.
+//! `sunrise-plugin-sdk` v5.0.0 host binding for the hologram engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -191,7 +191,7 @@ impl Default for HologramService {
     }
 }
 
-/// `sunrise-plugin-sdk` v3.5.0 host binding for `sunrise-holograms`.
+/// `sunrise-plugin-sdk` v5.0.0 host binding for `sunrise-holograms`.
 pub struct HologramsPlugin {
     meta: PluginMeta,
     service: Arc<HologramService>,
@@ -208,7 +208,7 @@ impl HologramsPlugin {
     pub fn with_service(service: Arc<HologramService>) -> Self {
         Self {
             meta: PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
-                .with_api_version(ApiVersion::new(4, 0)),
+                .with_api_version(ApiVersion::new(5, 0)),
             service,
             tick_task: None,
         }

@@ -15,17 +15,17 @@ Parity coverage per upstream command and feature is tracked in [`PARITY_LEDGER.t
 
 ## sunrise-plugin-sdk integration
 
-Built against [`sunrise-plugin-sdk`](https://github.com/darkliro/sunrise-plugin-sdk) v3.5.0.
+Built against [`sunrise-plugin-sdk`](https://github.com/darkliro/sunrise-plugin-sdk) v5.0.0.
 
 | Item | Value |
 |---|---|
 | `Plugin` struct | `HologramsPlugin` |
-| Declared API version | `ApiVersion::new(3, 5)` |
+| Declared API version | `ApiVersion::new(5, 0)` |
 | Registered service | `Arc<HologramService>` (`ctx.register_service`) |
 | `soft_depends` | none |
 | Command | `/hologram` (aliases `/dh`, `/hd`) |
 
-The path dependency in `Cargo.toml` requires `sunrise-plugin-sdk ^3.3.0`; `Cargo.lock` pins 3.5.0, and the plugin advertises API 3.5.
+The path dependency in `Cargo.toml` requires `sunrise-plugin-sdk ^5.0.0`; `Cargo.lock` pins 5.0.0, and the plugin advertises API 5.0. A 5.0 host rejects 4.x declarations, so this build loads only on an SDK 5.0 host.
 
 The plugin creates `<data_dir>`, loads `holograms.toml` if present, registers the service and command, and starts one global fixed-rate render task. On disable it cancels the task, saves the store and clears in-memory state.
 
