@@ -208,7 +208,7 @@ impl HologramsPlugin {
     pub fn with_service(service: Arc<HologramService>) -> Self {
         Self {
             meta: PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
-                .with_api_version(ApiVersion::new(3, 5)),
+                .with_api_version(ApiVersion::new(4, 0)),
             service,
             tick_task: None,
         }
