@@ -257,6 +257,9 @@ impl HologramService {
             {
                 continue;
             }
+            if hologram.pages.len() != 1 {
+                continue;
+            }
             let Some(page) = hologram.pages.first() else {
                 continue;
             };
@@ -266,15 +269,20 @@ impl HologramService {
             location.yaw = hologram.settings.facing.yaw;
             location.pitch = hologram.settings.facing.pitch;
             let viewer = online_viewers.first().map_or(0, |(id, _)| *id);
-            let lines = page
-                .lines
-                .iter()
-                .map(|line| match line.render(&resolver, viewer) {
-                    RenderedLine::Text(text) => Component::from_legacy(&text),
-                    RenderedLine::Item(item) => Component::text(format!("#ICON:{item}")),
-                    RenderedLine::Head(name) => Component::text(format!("#HEAD:{name}")),
-                })
-                .collect::<Vec<_>>();
+            let mut lines = Vec::with_capacity(page.lines.len());
+            let mut plain = true;
+            for line in &page.lines {
+                match line.render(&resolver, viewer) {
+                    RenderedLine::Text(text) => lines.push(Component::from_legacy(&text)),
+                    RenderedLine::Item(_) | RenderedLine::Head(_) => {
+                        plain = false;
+                        break;
+                    }
+                }
+            }
+            if !plain {
+                continue;
+            }
             desired.insert(hologram.name.clone(), (location, lines));
         }
 
@@ -310,6 +318,7 @@ impl HologramService {
                             display.lines = lines;
                         }
                     } else {
+                        let _ = host.remove_text_display(&owner, handle);
                         state.displays.remove(&name);
                     }
                 }

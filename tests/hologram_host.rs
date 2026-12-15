@@ -37,6 +37,7 @@ use sunrise_plugin_sdk::world::{ContainerWorld, World};
 struct TestHost {
     inner: LiveServerHost,
     holograms: HologramEngine,
+    host_enabled: bool,
 }
 
 impl TestHost {
@@ -44,7 +45,12 @@ impl TestHost {
         Self {
             inner: LiveServerHost::new(),
             holograms: HologramEngine::new(),
+            host_enabled: true,
         }
+    }
+
+    fn set_hologram_host_enabled(&mut self, enabled: bool) {
+        self.host_enabled = enabled;
     }
 
     fn inner_mut(&mut self) -> &mut LiveServerHost {
@@ -108,7 +114,7 @@ impl ServerContext for TestHost {
     }
 
     fn hologram_host(&mut self) -> Option<&mut dyn HologramHost> {
-        Some(&mut self.holograms)
+        self.host_enabled.then_some(&mut self.holograms as &mut dyn HologramHost)
     }
 
     fn player_by_entity(&self, id: EntityId) -> Option<PlayerId> {
@@ -452,5 +458,148 @@ fn plugin_syncs_text_displays_through_hologram_host() -> SdkResult<()> {
     );
     assert!(service.is_empty());
     assert_eq!(service.viewer_count(), 0);
+    Ok(())
+}
+
+
+#[test]
+fn multi_page_and_item_head_holograms_fall_back_to_packet_renderer() -> SdkResult<()> {
+    let dir = tempfile::tempdir().map_err(plugin_error)?;
+    let world = WorldId::new("overworld")?;
+    let near = Position::new("overworld", 1.5, 70.0, -3.0);
+
+    let mut manager = HologramManager::new();
+    let line = HologramLine::parse("hello").map_err(plugin_error)?;
+    manager
+        .create("spawn", near.clone(), vec![line])
+        .map_err(plugin_error)?;
+    let service = Arc::new(HologramService::with_manager(manager));
+    let plugin = HologramsPlugin::with_service(Arc::clone(&service));
+    let mut plugins = PluginManager::new();
+    plugins.register(Box::new(plugin))?;
+
+    let mut host = TestHost::new();
+    host.inner_mut().server_mut().set_data_dir(dir.path());
+    host.inner_mut().server_mut().add_player(MockPlayer::new(
+        PlayerId::new(7),
+        "Steve",
+        Location::at(world, 1.5, 70.0, -3.0),
+    ));
+    assert_eq!(plugins.enable_all(&mut host)?, vec![HologramsPlugin::NAME]);
+
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(host.holograms().display_count(), 1);
+    host.holograms_mut().take_packets();
+
+    let saved = dir
+        .path()
+        .join(HologramsPlugin::NAME)
+        .join("holograms.toml");
+    let mut pages = HologramManager::new();
+    pages
+        .create(
+            "spawn",
+            near.clone(),
+            vec![HologramLine::parse("hello").map_err(plugin_error)?],
+        )
+        .map_err(plugin_error)?;
+    pages
+        .add_page(
+            "spawn",
+            vec![HologramLine::parse("second").map_err(plugin_error)?],
+        )
+        .map_err(plugin_error)?;
+    std::fs::write(&saved, pages.to_toml().map_err(plugin_error)?).map_err(plugin_error)?;
+    service.reload_file().map_err(plugin_error)?;
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(
+        host.holograms().display_count(),
+        0,
+        "multi-page hologram must despawn host display"
+    );
+    host.holograms_mut().take_packets();
+
+    pages
+        .remove_page("spawn", 1)
+        .map_err(plugin_error)?;
+    std::fs::write(&saved, pages.to_toml().map_err(plugin_error)?).map_err(plugin_error)?;
+    service.reload_file().map_err(plugin_error)?;
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(host.holograms().display_count(), 1);
+    host.holograms_mut().take_packets();
+
+    let mut item_head = HologramManager::new();
+    item_head
+        .create(
+            "spawn",
+            near.clone(),
+            vec![
+                HologramLine::parse("#ICON:diamond").map_err(plugin_error)?,
+                HologramLine::parse("#HEAD:Steve").map_err(plugin_error)?,
+                HologramLine::parse("text").map_err(plugin_error)?,
+            ],
+        )
+        .map_err(plugin_error)?;
+    std::fs::write(&saved, item_head.to_toml().map_err(plugin_error)?).map_err(plugin_error)?;
+    service.reload_file().map_err(plugin_error)?;
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(
+        host.holograms().display_count(),
+        0,
+        "item/head hologram must despawn host display"
+    );
+    for packet in host.holograms().packets() {
+        if let HologramPacket::SpawnTextDisplay { lines, .. }
+        | HologramPacket::UpdateTextDisplay { lines, .. } = packet
+        {
+            for line in lines {
+                let text = line.to_plain_text();
+                assert!(
+                    !text.contains("#ICON:") && !text.contains("#HEAD:"),
+                    "literal marker emitted: {text}"
+                );
+            }
+        }
+    }
+    host.holograms_mut().take_packets();
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(host.holograms().display_count(), 0);
+    Ok(())
+}
+
+#[test]
+fn missing_hologram_host_falls_back_cleanly() -> SdkResult<()> {
+    let dir = tempfile::tempdir().map_err(plugin_error)?;
+    let world = WorldId::new("overworld")?;
+    let near = Position::new("overworld", 1.5, 70.0, -3.0);
+
+    let mut manager = HologramManager::new();
+    let line = HologramLine::parse("hello").map_err(plugin_error)?;
+    manager
+        .create("spawn", near.clone(), vec![line])
+        .map_err(plugin_error)?;
+    let service = Arc::new(HologramService::with_manager(manager));
+    let plugin = HologramsPlugin::with_service(Arc::clone(&service));
+    let mut plugins = PluginManager::new();
+    plugins.register(Box::new(plugin))?;
+
+    let mut host = TestHost::new();
+    host.set_hologram_host_enabled(false);
+    host.inner_mut().server_mut().set_data_dir(dir.path());
+    host.inner_mut().server_mut().add_player(MockPlayer::new(
+        PlayerId::new(7),
+        "Steve",
+        Location::at(world, 1.5, 70.0, -3.0),
+    ));
+    assert_eq!(plugins.enable_all(&mut host)?, vec![HologramsPlugin::NAME]);
+    service.tick(&mut host);
+    host.holograms_mut().flush();
+    assert_eq!(host.holograms().display_count(), 0);
+    assert_eq!(service.viewer_count(), 1);
     Ok(())
 }
