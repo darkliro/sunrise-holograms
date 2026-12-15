@@ -1,4 +1,4 @@
-//! `sunrise-plugin-sdk v7.0.0 host binding for the hologram engine.
+//! `sunrise-plugin-sdk v8.0.0 host binding for the hologram engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -9,8 +9,13 @@ use sunrise_plugin_sdk::prelude::{
     Plugin, PluginContext, PluginMeta, SdkError, SdkResult, ServerContext,
 };
 
+use sunrise_plugin_sdk::component::Component;
+use sunrise_plugin_sdk::hologram::{HologramOwner, TextDisplayHandle};
+use sunrise_plugin_sdk::spatial::Location as SdkLocation;
+
 use crate::command::{CommandContext, DhCommand, PermissionProvider};
 use crate::hologram::Hologram;
+use crate::line::RenderedLine;
 use crate::manager::HologramManager;
 use crate::packet::{HologramRuntime, ViewerContext, ViewerState};
 use crate::placeholder::LiteralResolver;
@@ -28,11 +33,32 @@ struct RenderState {
     ticks: u64,
 }
 
+struct HostDisplay {
+    handle: TextDisplayHandle,
+    location: SdkLocation,
+    lines: Vec<Component>,
+}
+
+struct HostState {
+    owner: Option<HologramOwner>,
+    displays: BTreeMap<String, HostDisplay>,
+}
+
+impl Default for HostState {
+    fn default() -> Self {
+        Self {
+            owner: None,
+            displays: BTreeMap::new(),
+        }
+    }
+}
+
 /// Thread-safe facade over [`HologramManager`] shared between the service registry and commands.
 pub struct HologramService {
     manager: Mutex<HologramManager>,
     path: Mutex<Option<PathBuf>>,
     render: Mutex<RenderState>,
+    host: Mutex<HostState>,
 }
 
 impl HologramService {
@@ -45,6 +71,7 @@ impl HologramService {
             manager: Mutex::new(manager),
             path: Mutex::new(None),
             render: Mutex::new(RenderState::default()),
+            host: Mutex::new(HostState::default()),
         }
     }
 
@@ -64,6 +91,13 @@ impl HologramService {
 
     fn render_lock(&self) -> MutexGuard<'_, RenderState> {
         match self.render.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn host_lock(&self) -> MutexGuard<'_, HostState> {
+        match self.host.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         }
@@ -92,6 +126,21 @@ impl HologramService {
 
     pub fn set_path(&self, path: PathBuf) {
         *self.path_lock() = Some(path);
+    }
+
+    pub fn set_hologram_owner(&self, owner: Option<HologramOwner>) {
+        self.host_lock().owner = owner;
+    }
+
+    pub fn detach_hologram_host(&self, server: &mut dyn ServerContext) {
+        let mut state = self.host_lock();
+        let owner = state.owner.take();
+        let displays = std::mem::take(&mut state.displays);
+        if let (Some(owner), Some(host)) = (owner.as_ref(), server.hologram_host()) {
+            for (_, display) in displays {
+                let _ = host.remove_text_display(owner, display.handle);
+            }
+        }
     }
 
     /// Loads holograms from the configured storage path, replacing the in-memory store.
@@ -172,14 +221,113 @@ impl HologramService {
         viewers.retain(|(player, _), _| online.contains(player));
         *ticks = ticks.saturating_add(1);
         let tick = *ticks;
-        for (player, position) in online_viewers {
+        for (player, position) in &online_viewers {
             let context = ViewerContext {
-                player,
-                position: &position,
+                player: *player,
+                position,
             };
             for hologram in &holograms {
-                let viewer_state = viewers.entry((player, hologram.name.clone())).or_default();
+                let viewer_state = viewers.entry((*player, hologram.name.clone())).or_default();
                 let _packets = runtime.render(hologram, viewer_state, &context, &resolver, tick);
+            }
+        }
+        self.sync_hologram_host(server, &holograms, &online_viewers);
+    }
+
+    fn sync_hologram_host(
+        &self,
+        server: &mut dyn ServerContext,
+        holograms: &[Hologram],
+        online_viewers: &[(PlayerId, Position)],
+    ) {
+        let mut state = self.host_lock();
+        let Some(owner) = state.owner.clone() else {
+            return;
+        };
+        let Some(host) = server.hologram_host() else {
+            state.displays.clear();
+            return;
+        };
+        let resolver = LiteralResolver;
+        let mut desired: BTreeMap<String, (SdkLocation, Vec<Component>)> = BTreeMap::new();
+        for hologram in holograms {
+            if !online_viewers
+                .iter()
+                .any(|(_, position)| hologram.is_in_view(position))
+            {
+                continue;
+            }
+            let Some(page) = hologram.pages.first() else {
+                continue;
+            };
+            let Ok(mut location) = SdkLocation::try_from(&hologram.location) else {
+                continue;
+            };
+            location.yaw = hologram.settings.facing.yaw;
+            location.pitch = hologram.settings.facing.pitch;
+            let viewer = online_viewers.first().map_or(0, |(id, _)| *id);
+            let lines = page
+                .lines
+                .iter()
+                .map(|line| match line.render(&resolver, viewer) {
+                    RenderedLine::Text(text) => Component::from_legacy(&text),
+                    RenderedLine::Item(item) => Component::text(format!("#ICON:{item}")),
+                    RenderedLine::Head(name) => Component::text(format!("#HEAD:{name}")),
+                })
+                .collect::<Vec<_>>();
+            desired.insert(hologram.name.clone(), (location, lines));
+        }
+
+        let stale: Vec<String> = state
+            .displays
+            .keys()
+            .filter(|name| !desired.contains_key(*name))
+            .cloned()
+            .collect();
+        for name in stale {
+            if let Some(display) = state.displays.remove(&name) {
+                let _ = host.remove_text_display(&owner, display.handle);
+            }
+        }
+
+        for (name, (location, lines)) in desired {
+            let needs_respawn = state
+                .displays
+                .get(&name)
+                .is_none_or(|display| display.location != location);
+            if !needs_respawn {
+                let changed = state
+                    .displays
+                    .get(&name)
+                    .is_some_and(|display| display.lines != lines);
+                if changed {
+                    let handle = match state.displays.get(&name) {
+                        Some(display) => display.handle,
+                        None => continue,
+                    };
+                    if host.update_text_display(&owner, handle, &lines).is_ok() {
+                        if let Some(display) = state.displays.get_mut(&name) {
+                            display.lines = lines;
+                        }
+                    } else {
+                        state.displays.remove(&name);
+                    }
+                }
+                continue;
+            }
+            if let Some(display) = state.displays.remove(&name) {
+                let _ = host.remove_text_display(&owner, display.handle);
+            }
+            if let Ok(handle) = host.spawn_text_display(&owner, &location.world, &location, &lines)
+            {
+                state.displays.insert(
+                    name,
+                    HostDisplay {
+                        handle,
+                        location,
+                        lines,
+                    },
+                );
             }
         }
     }
@@ -191,7 +339,7 @@ impl Default for HologramService {
     }
 }
 
-/// `sunrise-plugin-sdk v7.0.0 host binding for `sunrise-holograms`.
+/// `sunrise-plugin-sdk v8.0.0 host binding for `sunrise-holograms`.
 pub struct HologramsPlugin {
     meta: PluginMeta,
     service: Arc<HologramService>,
@@ -243,6 +391,11 @@ impl Plugin for HologramsPlugin {
                 .map_err(|error| SdkError::PluginError(error.to_string()))?;
         }
 
+        let owner = ctx.hologram_owner();
+        let has_hologram_host = ctx.server().hologram_host().is_some();
+        self.service
+            .set_hologram_owner(has_hologram_host.then_some(owner));
+
         ctx.register_service(Arc::clone(&self.service))?;
 
         let tick_service = Arc::clone(&self.service);
@@ -279,6 +432,7 @@ impl Plugin for HologramsPlugin {
             ctx.logger()
                 .warn(Self::NAME, &format!("failed to save holograms: {error}"));
         }
+        self.service.detach_hologram_host(ctx.server());
         self.service.clear();
         Ok(())
     }
